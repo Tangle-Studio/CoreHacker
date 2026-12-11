@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <html lang="ko">
+
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Core Hacker - 3D Puzzle Prototype</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Core Hacker · SpyOps · 작전 이중 서명</title>
     <link rel="stylesheet" href="core-hacker.css">
     <script type="importmap">
         {
@@ -14,34 +15,39 @@
         }
     </script>
 </head>
+
 <body>
     <div id="loader">SYSTEM INITIALIZING...</div>
 
-    <div id="victory-modal">
+    <div id="victory-modal" role="dialog" aria-modal="true" aria-labelledby="result-title" inert>
         <div class="victory-content">
-            <div class="victory-title">SYSTEM HACKED!</div>
-            <div class="victory-desc">코어 데이터를 성공적으로 추출했습니다.</div>
-            <button class="restart-btn" id="modal-next-btn">NEXT LEVEL</button>
+            <div class="victory-title" id="result-title"></div>
+            <p class="victory-desc" id="result-story"></p>
+            <p class="result-record" id="result-record"></p>
+            <button class="restart-btn" id="modal-next-btn">다음 브리핑</button>
+            <button class="btn" id="replay-btn">같은 판 다시 풀기</button>
+            <button class="btn" id="story-restart-btn" hidden>작전 처음부터</button>
         </div>
     </div>
 
-    <div id="intro-modal" class="modal">
+    <div id="intro-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="chapter-title" inert>
         <div class="modal-content">
             <div class="modal-header">
-                <div class="modal-title">SYSTEM ACCESS GRANTED</div>
-                <div class="modal-subtitle">MISSION: EXTRACT CORE DATA</div>
+                <div class="modal-subtitle" id="chapter-label"></div>
+                <div class="modal-title" id="chapter-title"></div>
+                <p class="chapter-story" id="chapter-story"></p>
             </div>
             <div class="instructions">
                 <div class="inst-item">
                     <span class="inst-icon">🎯</span>
                     <div class="inst-text">
-                        <strong>목표:</strong> 빨간색 <b>CORE</b> 블록을 초록색 <b>EXIT</b> 구역으로 이동시키세요.
+                        <strong>목표:</strong> <span id="goal-instruction">빨간 코어를 초록색 출구로 옮기세요.</span>
                     </div>
                 </div>
                 <div class="inst-item">
                     <span class="inst-icon">🖱️</span>
                     <div class="inst-text">
-                        <strong>조작:</strong> 블록을 터치/클릭하여 선택한 후 하단 버튼이나 스와이프로 이동합니다.
+                        <strong>조작:</strong> 블록을 고르고 빛나는 빈칸을 누르세요. 블록을 밀어서 옮길 수도 있습니다.
                     </div>
                 </div>
                 <div class="inst-item">
@@ -57,7 +63,7 @@
                     </div>
                 </div>
             </div>
-            <button class="start-btn" id="start-game-btn">BREACH START</button>
+            <button class="start-btn" id="start-game-btn">임무 시작</button>
         </div>
     </div>
 
@@ -67,7 +73,7 @@
         <div class="top-bar">
             <div class="title-group">
                 <h1>CORE HACKER</h1>
-                <span class="subtitle">SYSTEM BREACH</span>
+                <span class="subtitle" id="mission-label">SpyOps · 작전 이중 서명</span>
             </div>
 
             <div class="stats">
@@ -82,6 +88,7 @@
             </div>
 
             <div class="actions">
+                <button class="btn" id="sound-btn">🔊</button>
                 <button class="btn" id="undo-btn">UNDO</button>
                 <button class="btn" id="reset-btn">RESET</button>
                 <button class="btn" id="xray-btn">X-RAY</button>
@@ -110,7 +117,8 @@
                 </div>
             </div>
 
-            <div class="control-hint">블록 선택 후 스와이프 이동(모바일) · 화살표/키보드 이동 (←→↑↓, Q/E) · 이동 가능 칸 표시 · U: UNDO · R: RESET · X: X-RAY</div>
+            <div class="control-hint">블록 선택 후 스와이프 이동(모바일) · 화살표/키보드 이동 (←→↑↓, Q/E) · 이동 가능 칸 표시 · U: UNDO · R: RESET ·
+                X: X-RAY</div>
             <div class="legend">
                 <span class="legend-item legend-core">CORE</span>
                 <span class="legend-item legend-data">DATA</span>
@@ -120,6 +128,9 @@
         </div>
     </div>
 
+    <script src="./shared/spyops-contract/event-schema.js"></script>
+    <script src="./shared/spyops-contract/validate.js"></script>
     <script type="module" src="core-hacker.js"></script>
 </body>
+
 </html>

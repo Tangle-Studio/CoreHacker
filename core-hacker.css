@@ -359,6 +359,9 @@ h1 {
 }
 
 .modal-content {
+    box-sizing: border-box;
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
     background: rgba(20, 20, 20, 0.8);
     border: 1px solid var(--neon);
     padding: 30px;
@@ -373,6 +376,29 @@ h1 {
 
 .modal.show .modal-content {
     transform: translateY(0);
+}
+
+.modal-subtitle { margin-bottom: 0.65rem; }
+
+.chapter-story, .victory-desc {
+    line-height: 1.7;
+    word-break: keep-all;
+    white-space: pre-line;
+}
+
+.chapter-story { text-align: left; }
+
+.victory-content {
+    width: min(32rem, 90vw);
+    max-height: 92dvh;
+    overflow-y: auto;
+}
+
+.result-record { color: var(--neon); }
+
+#replay-btn, #story-restart-btn:not([hidden]) {
+    display: block;
+    margin: 1rem auto 0;
 }
 
 .modal-header {
