@@ -37,7 +37,7 @@ const LEVELS = [
         blocks: [
             { x: 0, y: 0, z: 0, type: 2 },
             { x: 0, y: 0, z: 1, type: 1 },
-            { x: 0, y: 1, z: 0, type: 1 },
+            { x: 0, y: 1, z: 2, type: 1 },
             { x: 1, y: 0, z: 1, type: 1 },
             { x: 2, y: 2, z: 0, type: 1 },
             { x: 2, y: 0, z: 0, type: 1 },
@@ -604,7 +604,7 @@ function setupScene(container) {
     camera.position.set(-4, 5, -7);
 
     renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    onWindowResize();
     renderer.setPixelRatio(window.devicePixelRatio);
     container.appendChild(renderer.domElement);
 
@@ -1409,10 +1409,11 @@ function selectBlock(mesh) {
     selectedBlock = mesh;
     selectedBlock.material.emissive.setHex(0x333333);
 
-    const { gx, gy, gz, type } = mesh.userData;
+    const { type } = mesh.userData;
     const blockName = getBlockName(type);
-    const hint = isImmovableType(type) ? ' (이동 불가)' : '';
-    updateMessage(`${blockName}${hint} 선택됨: [${gx}, ${gy}, ${gz}]`);
+    updateMessage(isImmovableType(type)
+        ? `${blockName}은 고정돼 있어요. 다른 블록을 고르세요.`
+        : `${blockName} 선택됨 · 빛나는 빈칸을 눌러 이동하세요.`);
 
     // 효과음 재생
     if (soundManager) soundManager.playSelect();
@@ -1710,6 +1711,7 @@ function isInBounds(x, y, z) {
 
 function onWindowResize() {
     camera.aspect = window.innerWidth / window.innerHeight;
+    camera.zoom = Math.min(0.86, camera.aspect / 0.72);
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
 }
