@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Core Hacker · SpyOps · 작전 이중 서명</title>
-    <link rel="stylesheet" href="core-hacker.css">
+    <link rel="stylesheet" href="core-hacker.css?v=1afc795f3c9b">
     <script type="importmap">
         {
             "imports": {
@@ -23,6 +23,27 @@
         <div class="victory-content">
             <div class="victory-title" id="result-title"></div>
             <p class="victory-desc" id="result-story"></p>
+            <section id="comparison" aria-label="철수 명령서 대조" hidden>
+                <div class="orders">
+                    <div class="order">
+                        <small>수신 01 · 23:14</small>
+                        <button data-field="route">동문으로 철수</button>
+                        <button id="east-sign" data-field="east" aria-pressed="false"
+                            aria-label="동문 명령서의 룩 서명. 끝에 큰 잉크 자국과 작은 점 두 개">
+                            <span class="signature">Rook</span>
+                        </button>
+                    </div>
+                    <div class="order">
+                        <small>수신 02 · 23:17</small>
+                        <button data-field="route">서문으로 철수</button>
+                        <button id="west-sign" data-field="west" aria-pressed="false"
+                            aria-label="서문 명령서의 룩 서명. 끝에 큰 잉크 자국과 작은 점 두 개">
+                            <span class="signature">Rook</span>
+                        </button>
+                    </div>
+                </div>
+                <p id="analysis-feedback" role="status"></p>
+            </section>
             <p class="result-record" id="result-record"></p>
             <button class="restart-btn" id="modal-next-btn">다음 브리핑</button>
             <button class="btn" id="replay-btn">같은 판 다시 풀기</button>
@@ -32,34 +53,36 @@
 
     <div id="intro-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="chapter-title" inert>
         <div class="modal-content">
-            <div class="modal-header">
-                <div class="modal-subtitle" id="chapter-label"></div>
-                <div class="modal-title" id="chapter-title"></div>
-                <p class="chapter-story" id="chapter-story"></p>
-            </div>
-            <div class="instructions">
-                <div class="inst-item">
-                    <span class="inst-icon">🎯</span>
-                    <div class="inst-text">
-                        <strong>목표:</strong> <span id="goal-instruction">빨간 코어를 초록색 출구로 옮기세요.</span>
-                    </div>
+            <div id="briefing-body" tabindex="0" role="region" aria-label="임무 설명과 조작법">
+                <div class="modal-header">
+                    <div class="modal-subtitle" id="chapter-label"></div>
+                    <div class="modal-title" id="chapter-title"></div>
+                    <p class="chapter-story" id="chapter-story"></p>
                 </div>
-                <div class="inst-item">
-                    <span class="inst-icon">🖱️</span>
-                    <div class="inst-text">
-                        <strong>조작:</strong> 블록을 고르고 빛나는 빈칸을 누르세요. 블록을 밀어서 옮길 수도 있습니다.
+                <div class="instructions">
+                    <div class="inst-item">
+                        <span class="inst-icon">🎯</span>
+                        <div class="inst-text">
+                            <strong>목표:</strong> <span id="goal-instruction">빨간 코어를 초록색 출구로 옮기세요.</span>
+                        </div>
                     </div>
-                </div>
-                <div class="inst-item">
-                    <span class="inst-icon">🔄</span>
-                    <div class="inst-text">
-                        <strong>시점:</strong> 배경을 드래그하여 큐브를 회전시켜 내부를 확인하세요.
+                    <div class="inst-item">
+                        <span class="inst-icon">🖱️</span>
+                        <div class="inst-text">
+                            <strong>조작:</strong> 블록을 고르고 빛나는 빈칸을 누르세요. 블록을 밀어서 옮길 수도 있습니다.
+                        </div>
                     </div>
-                </div>
-                <div class="inst-item">
-                    <span class="inst-icon">⚡</span>
-                    <div class="inst-text">
-                        <strong>X-RAY:</strong> 버튼을 누르면 내부 블록들을 투시할 수 있습니다.
+                    <div class="inst-item">
+                        <span class="inst-icon">🔄</span>
+                        <div class="inst-text">
+                            <strong>시점:</strong> 배경을 드래그하여 큐브를 회전시켜 내부를 확인하세요.
+                        </div>
+                    </div>
+                    <div class="inst-item">
+                        <span class="inst-icon">⚡</span>
+                        <div class="inst-text">
+                            <strong>X-RAY:</strong> 안쪽이 보입니다. ‘다음 블록’으로 가려진 블록도 고를 수 있습니다.
+                        </div>
                     </div>
                 </div>
             </div>
@@ -88,7 +111,7 @@
             </div>
 
             <div class="actions">
-                <button class="btn" id="sound-btn">🔊</button>
+                <button class="btn" id="sound-btn" aria-label="작전 효과음">🔊</button>
                 <button class="btn" id="undo-btn">UNDO</button>
                 <button class="btn" id="reset-btn">RESET</button>
                 <button class="btn" id="xray-btn">X-RAY</button>
@@ -97,7 +120,8 @@
         </div>
 
         <div class="controls-area">
-            <div id="message-box">코어(빨간색)를 탈출구(초록색)로 옮기세요!</div>
+            <button class="btn" id="cycle-btn" hidden>다음 블록</button>
+            <div id="message-box" role="status">코어(빨간색)를 탈출구(초록색)로 옮기세요!</div>
 
             <div class="d-pad">
                 <div class="axis-group">
@@ -130,7 +154,7 @@
 
     <script src="./shared/spyops-contract/event-schema.js"></script>
     <script src="./shared/spyops-contract/validate.js"></script>
-    <script type="module" src="core-hacker.js?v=1c96c8cbebc6"></script>
+    <script type="module" src="core-hacker.js?v=03ec722e72f5"></script>
 </body>
 
 </html>
