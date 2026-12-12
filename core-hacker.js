@@ -47,10 +47,10 @@ const LEVELS = [
     {
         id: 'firewall',
         name: 'Firewall Maze',
-        chapter: '같은 잉크 자국',
-        briefing: '두 번째 명령은 단말 안쪽에 잠겨 있다. 코어를 막아선 검은 방화벽은 움직이지 않는다. 큐브를 돌려 옆길을 찾고 두 서명을 대조하라.',
+        chapter: '엇갈린 명령',
+        briefing: '두 번째 명령은 단말 안쪽에 잠겨 있다. 코어를 막아선 검은 방화벽은 움직이지 않는다. 큐브를 돌려 옆길을 찾고 두 명령서를 대조하라.',
         guide: '검은 방화벽은 고정돼 있어요. 배경을 돌려 옆으로 난 길을 찾아보세요.',
-        discovery: '두 번째 명령은 ‘서문으로 철수’. 두 서명을 포개자 번진 잉크 한 방울까지 겹친다. 누군가 서명을 복사했다. 차량을 대기시키자 관제실에 마지막 자료가 뜬다. 룩이 남긴 원본이다.',
+        discovery: '서로 다른 명령서에 잉크가 튄 자리까지 같다. 서명이 복사됐다. 차량을 대기시키고 룩의 원본을 확인하자.',
         moveLimit: 16,
         targets: [{ x: 2, y: 2, z: 2, type: 2 }],
         blocks: [
@@ -137,14 +137,15 @@ class PerformanceTracker {
     }
 
     saveToStorage() {
-        localStorage.setItem('core_hacker_performance', JSON.stringify(this.recentPerformance));
+        writeStored('core_hacker_performance', JSON.stringify(this.recentPerformance));
     }
 
     loadFromStorage() {
-        const saved = localStorage.getItem('core_hacker_performance');
+        const saved = readStored('core_hacker_performance');
         if (saved) {
             try {
-                this.recentPerformance = JSON.parse(saved);
+                const scores = JSON.parse(saved);
+                if (Array.isArray(scores)) this.recentPerformance = scores.filter(Number.isFinite).slice(-5);
             } catch (e) {
                 this.recentPerformance = [];
             }
@@ -156,97 +157,74 @@ class PerformanceTracker {
 class SoundManager {
     constructor() {
         this.audioContext = null;
-        this.enabled = localStorage.getItem('core_hacker_sound') !== 'false';
-        this.volume = 0.3;
-    }
-
-    init() {
-        if (!this.audioContext) {
-            this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
-        }
+        this.enabled = readStored('core_hacker_sound') !== 'false';
+        this.voices = new Set();
     }
 
     toggle() {
         this.enabled = !this.enabled;
-        localStorage.setItem('core_hacker_sound', this.enabled.toString());
+        writeStored('core_hacker_sound', String(this.enabled));
+        if (this.enabled) {
+            this.playSignal('briefing');
+        } else {
+            for (const voice of this.voices) voice.stop();
+            this.voices.clear();
+        }
         return this.enabled;
     }
 
-    playSelect() {
+    // Short radio calls share a two-note motif. Schedule on the audio clock so
+    // muting can stop the complete sequence, including notes waiting to play.
+    playSignal(name) {
         if (!this.enabled) return;
-        this.init();
-        const osc = this.audioContext.createOscillator();
-        const gain = this.audioContext.createGain();
-
-        osc.connect(gain);
-        gain.connect(this.audioContext.destination);
-
-        osc.frequency.value = 800;
-        gain.gain.value = this.volume * 0.5;
-
-        osc.start();
-        gain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.1);
-        osc.stop(this.audioContext.currentTime + 0.1);
+        const Audio = window.AudioContext || window.webkitAudioContext;
+        if (!Audio) return;
+        const patterns = {
+            briefing: [440, 660],
+            scan: [660, 440],
+            select: [740],
+            move: [330],
+            error: [180, 145],
+            danger: [220, 165, 220],
+            match: [440, 660, 880],
+            clear: [523, 659, 784],
+            extraction: [440, 660, 880, 988, 1320]
+        };
+        try {
+            this.audioContext ??= new Audio();
+            const ctx = this.audioContext;
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+            patterns[name].forEach((frequency, index) => {
+                const start = ctx.currentTime + index * 0.115;
+                const voice = ctx.createOscillator();
+                const gain = ctx.createGain();
+                voice.type = name === 'danger' || name === 'error' ? 'triangle' : 'sine';
+                voice.frequency.setValueAtTime(frequency, start);
+                if (name === 'move') voice.frequency.exponentialRampToValueAtTime(180, start + 0.09);
+                gain.gain.setValueAtTime(0, start);
+                gain.gain.linearRampToValueAtTime(0.1, start + 0.008);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.14);
+                voice.connect(gain);
+                gain.connect(ctx.destination);
+                this.voices.add(voice);
+                voice.onended = () => {
+                    this.voices.delete(voice);
+                    voice.disconnect();
+                    gain.disconnect();
+                };
+                voice.start(start);
+                voice.stop(start + 0.15);
+            });
+        } catch {
+            // Audio device availability must never affect movement or progress.
+            this.enabled = false;
+            updateSoundButton();
+        }
     }
 
-    playMove() {
-        if (!this.enabled) return;
-        this.init();
-        const osc = this.audioContext.createOscillator();
-        const gain = this.audioContext.createGain();
-
-        osc.connect(gain);
-        gain.connect(this.audioContext.destination);
-
-        osc.frequency.value = 400;
-        gain.gain.value = this.volume;
-
-        osc.start();
-        osc.frequency.exponentialRampToValueAtTime(200, this.audioContext.currentTime + 0.15);
-        gain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.15);
-        osc.stop(this.audioContext.currentTime + 0.15);
-    }
-
-    playVictory() {
-        if (!this.enabled) return;
-        this.init();
-        const notes = [523, 659, 784, 1047]; // C, E, G, C (한 옥타브 위)
-
-        notes.forEach((freq, i) => {
-            setTimeout(() => {
-                const osc = this.audioContext.createOscillator();
-                const gain = this.audioContext.createGain();
-
-                osc.connect(gain);
-                gain.connect(this.audioContext.destination);
-
-                osc.frequency.value = freq;
-                gain.gain.value = this.volume * 0.7;
-
-                osc.start();
-                gain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.2);
-                osc.stop(this.audioContext.currentTime + 0.2);
-            }, i * 100);
-        });
-    }
-
-    playError() {
-        if (!this.enabled) return;
-        this.init();
-        const osc = this.audioContext.createOscillator();
-        const gain = this.audioContext.createGain();
-
-        osc.connect(gain);
-        gain.connect(this.audioContext.destination);
-
-        osc.type = 'sawtooth';
-        osc.frequency.value = 200;
-        gain.gain.value = this.volume * 0.4;
-
-        osc.start();
-        gain.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.2);
-        osc.stop(this.audioContext.currentTime + 0.2);
-    }
+    playSelect() { this.playSignal('select'); }
+    playMove() { this.playSignal('move'); }
+    playError() { this.playSignal('error'); }
 }
 
 let scene;
@@ -282,6 +260,26 @@ let sessionStartedAt = Date.now();
 let sessionEndLogged = false;
 
 const PROGRESS_KEY = 'core_hacker_progress';
+const RUN_KEY = 'core_hacker_run_v1';
+let evidenceFound = false;
+const markedSignatures = new Set();
+
+function readStored(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+}
+
+function writeStored(key, value) {
+    try {
+        localStorage.setItem(key, value);
+    } catch {
+        // Private browsing or a full quota should not interrupt a mission.
+        updateMessage('기기 저장을 사용할 수 없어 이번 판은 현재 창에서만 이어집니다.');
+    }
+}
 
 const ui = {
     message: document.getElementById('message-box'),
@@ -289,6 +287,7 @@ const ui = {
     moveText: document.getElementById('move-text'),
     resetBtn: document.getElementById('reset-btn'),
     undoBtn: document.getElementById('undo-btn'),
+    cycleBtn: document.getElementById('cycle-btn'),
     xrayBtn: document.getElementById('xray-btn'),
     helpBtn: document.getElementById('help-btn'),
     soundBtn: document.getElementById('sound-btn'),
@@ -432,165 +431,99 @@ function emitSessionEnd(reason = 'page_end') {
     }));
 }
 
+function cellIndex({ x, y, z }) {
+    return x * 9 + y * 3 + z;
+}
+
+const CELLS = Array.from({ length: GRID_SIZE ** 3 }, (_, i) => ({
+    x: Math.floor(i / 9), y: Math.floor(i / 3) % 3, z: i % 3
+}));
+
+const NEIGHBORS = CELLS.map(cell => MOVE_DIRECTIONS
+    .map(({ axis, dir }) => getMoveTarget(cell, axis, dir))
+    .filter(({ x, y, z }) => isInBounds(x, y, z))
+    .map(cellIndex));
+
 class LevelGenerator {
-    static generate(levelNum) {
-        const diffMultiplier = getDifficultyMultiplier(levelNum);
-
-        // 난이도 곡선에 따른 파라미터 조정
-        const scrambleMoves = Math.min(100, Math.floor((6 + levelNum * 1.2) * diffMultiplier));
-        const dataBlockCount = Math.min(Math.floor((9 + levelNum * 0.6) * diffMultiplier), 20);
-        const firewallCount = Math.min(Math.floor((levelNum / 4) * diffMultiplier), 5);
-
-        const id = `gen-${levelNum}`;
-        const name = `Sector ${levelNum}`;
-
-        // 다중 타겟 설정: 레벨이 올라갈수록 타겟 개수 증가 (최대 3개)
-        const targetCount = Math.min(Math.floor(levelNum / 10) + 1, 3);
-        const targets = [];
-        const targetTypes = [2, 1, 4]; // 코어, 데이터(파랑), 데이터(초록) 등
-
-        let grid = Array(GRID_SIZE).fill().map(() =>
-            Array(GRID_SIZE).fill().map(() => Array(GRID_SIZE).fill(0))
-        );
-
-        // 타겟 배치 및 초기 블록 위치 설정
-        const availableTargetPos = [
-            { x: 2, y: 2, z: 2 }, { x: 0, y: 2, z: 0 }, { x: 2, y: 0, z: 2 },
-            { x: 0, y: 0, z: 2 }, { x: 2, y: 2, z: 0 }
-        ];
-
-        for (let i = 0; i < targetCount; i++) {
-            const pos = availableTargetPos[i];
-            const type = targetTypes[i % targetTypes.length];
-            targets.push({ ...pos, type });
-            grid[pos.x][pos.y][pos.z] = type;
+    static generate(levelNum, seed = Math.floor(Math.random() * 2 ** 32)) {
+        let state = seed;
+        function pick(items) {
+            state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+            return items[Math.floor(state / 2 ** 32 * items.length)];
         }
 
-        // Start one reversible move away from the solved board. Keep the core exit
-        // empty while placing obstacles and keep both ends safe from explosions.
-        const coreExit = targets[0];
-        const firstStep = { x: coreExit.x - 1, y: coreExit.y, z: coreExit.z };
-        grid[firstStep.x][firstStep.y][firstStep.z] = 2;
-        const safeStarts = [...targets, firstStep];
+        const rest = levelNum % 5 === 0;
+        const distance = rest ? 3 : Math.min(6, 4 + Math.floor(levelNum / 8));
+        const targets = [{ x: 2, y: 2, z: 2, type: 2 }];
+        if (levelNum >= 10) targets.push({ x: 0, y: 2, z: 0, type: 1 });
+        if (levelNum >= 20) targets.push({ x: 2, y: 0, z: 2, type: 4 });
 
-        // 폭발 블록 (Type 7) 배치 - 타겟 주변 제외
-        let explosivesAdded = 0;
-        const explosiveCount = Math.min(Math.floor(levelNum / 6) + (levelNum > 10 ? 1 : 0), 4);
-        while (explosivesAdded < explosiveCount) {
-            const rx = Math.floor(Math.random() * 3);
-            const ry = Math.floor(Math.random() * 3);
-            const rz = Math.floor(Math.random() * 3);
-
-            // 타겟 위치나 타겟 바로 옆은 피해서 배치 (초기 안정성 확보)
-            const isTargetNear = safeStarts.some(t => Math.abs(t.x - rx) + Math.abs(t.y - ry) + Math.abs(t.z - rz) <= 1);
-
-            if (grid[rx][ry][rz] === 0 && !isTargetNear) {
-                grid[rx][ry][rz] = 7;
-                explosivesAdded++;
-            }
+        // Build a reversible path out of the solved position. Each step decreases
+        // one coordinate, so no shortcut can take fewer core moves than distance.
+        const grid = CELLS.map(() => 0);
+        for (const target of targets) grid[cellIndex(target)] = target.type;
+        const reserved = new Set(targets.map(cellIndex));
+        const route = [cellIndex(targets[0])];
+        const solution = [];
+        function slide(from, to) {
+            grid[to] = grid[from];
+            grid[from] = 0;
+            reserved.add(to);
+            solution.unshift([to, from]);
         }
 
-        // 방화벽 (Type 3) 배치
-        let firewallsAdded = 0;
-        while (firewallsAdded < firewallCount) {
-            const rx = Math.floor(Math.random() * 3);
-            const ry = Math.floor(Math.random() * 3);
-            const rz = Math.floor(Math.random() * 3);
-            if (grid[rx][ry][rz] === 0) {
-                grid[rx][ry][rz] = 3;
-                firewallsAdded++;
-            }
+        for (let step = 0; step < distance; step++) {
+            const from = route[step];
+            const to = pick(NEIGHBORS[from].filter(i => i < from && !reserved.has(i)));
+            slide(from, to);
+            route.push(to);
         }
 
-        // 추가 데이터 블록 배치
-        const dataTypes = [1, 4, 5, 6];
-        let dataAdded = 0;
-        const capacity = GRID_SIZE ** 3 - targetCount - firewallCount - explosiveCount - 2;
-        while (dataAdded < Math.min(dataBlockCount - targetCount, capacity)) {
-            const rx = Math.floor(Math.random() * 3);
-            const ry = Math.floor(Math.random() * 3);
-            const rz = Math.floor(Math.random() * 3);
-            if (grid[rx][ry][rz] === 0) {
-                const randomType = dataTypes[Math.floor(Math.random() * dataTypes.length)];
-                grid[rx][ry][rz] = randomType;
-                dataAdded++;
-            }
+        // Give each secondary target a matching block one step away.
+        for (const target of targets.slice(1)) {
+            const from = cellIndex(target);
+            const options = NEIGHBORS[from].filter(i => !reserved.has(i));
+            if (options.length) slide(from, pick(options));
         }
 
-        // Scramble: 해결 가능한 경로 보장을 위해 Safe Move 체크 포함
-        const axes = ['x', 'y', 'z'];
-        grid[coreExit.x][coreExit.y][coreExit.z] = 0;
-        let actualMoves = 1;
-        let timeout = 0;
-
-        while (actualMoves < scrambleMoves && timeout < 1000) {
-            timeout++;
-            const axis = axes[Math.floor(Math.random() * 3)];
-            const dir = Math.random() > 0.5 ? 1 : -1;
-
-            const movableBlocks = [];
-            for (let x = 0; x < 3; x++) {
-                for (let y = 0; y < 3; y++) {
-                    for (let z = 0; z < 3; z++) {
-                        const type = grid[x][y][z];
-                        // 움직일 수 있는 블록 타입 (폭발/방화벽 제외)
-                        if ([1, 2, 4, 5, 6].includes(type)) {
-                            const nx = x + (axis === 'x' ? dir : 0);
-                            const ny = y + (axis === 'y' ? dir : 0);
-                            const nz = z + (axis === 'z' ? dir : 0);
-
-                            if (nx >= 0 && nx < 3 && ny >= 0 && ny < 3 && nz >= 0 && nz < 3) {
-                                if (type === 2 && nx === coreExit.x && ny === coreExit.y && nz === coreExit.z) continue;
-                                if (grid[nx][ny][nz] === 0) {
-                                    // [CRITICAL] 100% 해결 가능성 보장: 
-                                    // 이동할 위치가 폭발 블록(Type 7)과 인접하면 안 됨 (역순이므로 정방향에서 안전한 경로여야 함)
-                                    let isSafe = true;
-                                    const adj = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-                                    for (const [adx, ady, adz] of adj) {
-                                        const ax = nx + adx, ay = ny + ady, az = nz + adz;
-                                        const sourceUnsafe = isInBounds(x + adx, y + ady, z + adz) && grid[x + adx][y + ady][z + adz] === 7;
-                                        if (sourceUnsafe || (isInBounds(ax, ay, az) && grid[ax][ay][az] === 7)) {
-                                            isSafe = false;
-                                            break;
-                                        }
-                                    }
-
-                                    if (isSafe) {
-                                        movableBlocks.push({ x, y, z, nx, ny, nz, type });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (movableBlocks.length > 0) {
-                const move = movableBlocks[Math.floor(Math.random() * movableBlocks.length)];
-                grid[move.nx][move.ny][move.nz] = move.type;
-                grid[move.x][move.y][move.z] = 0;
-                actualMoves++;
-            }
+        // Pull data into the route, leaving an empty pocket to push it back into.
+        const blockers = rest ? 0 : Math.min(3, Math.floor(levelNum / 4));
+        const openRoute = route.slice(1, -1);
+        for (let i = 0; i < blockers && openRoute.length; i++) {
+            const to = pick(openRoute);
+            openRoute.splice(openRoute.indexOf(to), 1);
+            const options = NEIGHBORS[to].filter(cell => !reserved.has(cell));
+            if (!options.length) continue;
+            const from = pick(options);
+            reserved.add(from);
+            grid[from] = 1;
+            slide(from, to);
         }
 
-        // 블록 목록 추출
+        // No explosion can touch a move on the guaranteed solution.
+        const remaining = CELLS.map((_, i) => i).filter(i => !reserved.has(i));
+        function place(count, types, allowed = () => true) {
+            for (let i = 0; i < count && remaining.length; i++) {
+                const options = remaining.filter(allowed);
+                if (!options.length) break;
+                const cell = pick(options);
+                remaining.splice(remaining.indexOf(cell), 1);
+                grid[cell] = pick(types);
+            }
+        }
+        place(Math.min(4, Math.floor(levelNum / 6)), [7],
+            cell => NEIGHBORS[cell].every(i => !reserved.has(i)));
+        place(Math.min(5, Math.floor(levelNum / 4)), [3]);
+        const density = Math.floor((6 + levelNum * 0.4) * getDifficultyMultiplier(levelNum));
+        place(Math.min(density, remaining.length - 2), [1, 4, 5, 6]);
+
         const blocks = [];
-        for (let x = 0; x < 3; x++) {
-            for (let y = 0; y < 3; y++) {
-                for (let z = 0; z < 3; z++) {
-                    if (grid[x][y][z] !== 0) {
-                        blocks.push({ x, y, z, type: grid[x][y][z] });
-                    }
-                }
-            }
-        }
-
+        grid.forEach((type, i) => {
+            if (type) blocks.push({ ...CELLS[i], type });
+        });
         return {
-            id,
-            name,
-            moveLimit: Math.max(10, Math.floor(actualMoves * 1.6)),
-            targets,
-            blocks
+            id: `gen-${levelNum}`, name: `Sector ${levelNum}`, seed, targets, blocks,
+            moveLimit: solution.length * 2, solution
         };
     }
 }
@@ -655,11 +588,16 @@ function bindRuntimeEvents() {
 function bindUiEvents() {
     ui.resetBtn.addEventListener('click', resetLevel);
     ui.modalButton.addEventListener('click', nextLevel);
+    document.getElementById('comparison').addEventListener('click', event => {
+        const button = event.target.closest('button[data-field]');
+        if (button) inspectEvidence(button.dataset.field);
+    });
     document.getElementById('story-restart-btn').addEventListener('click', () => {
         loadLevel(0);
         showIntro();
     });
     document.getElementById('replay-btn').addEventListener('click', resetLevel);
+    ui.cycleBtn.addEventListener('click', cycleMovableBlock);
     ui.xrayBtn.addEventListener('click', toggleXRay);
     ui.undoBtn.addEventListener('click', undoMove);
     ui.helpBtn.addEventListener('click', showIntro);
@@ -676,8 +614,64 @@ function initializeSystems() {
 }
 
 function restoreProgressState() {
-    const savedIndex = Number(localStorage.getItem(PROGRESS_KEY));
+    const savedIndex = Number(readStored(PROGRESS_KEY));
     currentLevelIndex = Number.isSafeInteger(savedIndex) && savedIndex >= 0 ? savedIndex : 0;
+}
+
+function saveRun(history = moveHistory) {
+    writeStored(RUN_KEY, JSON.stringify({
+        index: currentLevelIndex,
+        seed: activeLevel.seed,
+        best: boardBest,
+        evidenceFound,
+        moves: history.map(({ from, to }) => [cellIndex(from), cellIndex(to)])
+    }));
+}
+
+function readRun() {
+    try {
+        const run = JSON.parse(readStored(RUN_KEY));
+        if (!run || run.index !== currentLevelIndex || !Array.isArray(run.moves)) return null;
+        if (run.index >= LEVELS.length &&
+            (!Number.isInteger(run.seed) || run.seed < 0 || run.seed >= 2 ** 32)) return null;
+        return run;
+    } catch {
+        return null;
+    }
+}
+
+function replayHistory(moves) {
+    const occupants = new Map(blocks.map(block => {
+        const { gx, gy, gz } = block.userData;
+        return [cellIndex({ x: gx, y: gy, z: gz }), block];
+    }));
+    for (const step of moves) {
+        if (!Array.isArray(step) || step.length !== 2) return false;
+        const [start, end] = step;
+        const block = occupants.get(start);
+        if (!block || isImmovableType(block.userData.type) || !NEIGHBORS[start].includes(end)
+            || occupants.has(end) || checkWinCondition()) return false;
+        const from = CELLS[start];
+        const to = CELLS[end];
+        if (isDangerous(to.x, to.y, to.z)) return false;
+        occupants.delete(start);
+        occupants.set(end, block);
+        moveHistory.push({ block, from, to });
+        gridData[from.x][from.y][from.z] = 0;
+        gridData[to.x][to.y][to.z] = block.userData.type;
+        Object.assign(block.userData, { gx: to.x, gy: to.y, gz: to.z });
+        block.position.copy(getWorldPos(to.x, to.y, to.z));
+    }
+    moveCount = moveHistory.length;
+    return true;
+}
+
+function resumeMission() {
+    restoreProgressState();
+    const run = readRun();
+    const level = LEVELS[currentLevelIndex] || LevelGenerator.generate(currentLevelIndex + 1, run?.seed);
+    loadLevel(currentLevelIndex, level, run);
+    if (activeLevel.chapter && !moveCount) showIntro();
 }
 
 function hideLoaderAfterStartup() {
@@ -690,7 +684,19 @@ function hideLoaderAfterStartup() {
 function init() {
     const container = document.getElementById('canvas-container');
 
-    setupScene(container);
+    try {
+        setupScene(container);
+    } catch (error) {
+        console.error('3D initialization failed', error);
+        const loader = document.getElementById('loader');
+        loader.textContent = '3D 화면을 열 수 없습니다. WebGL을 지원하는 브라우저에서 다시 열어 주세요.';
+        const retry = document.createElement('button');
+        retry.className = 'btn';
+        retry.textContent = '다시 시도';
+        retry.addEventListener('click', () => window.location.reload());
+        loader.appendChild(retry);
+        return;
+    }
     setupMoveHints();
     createTargetZone();
 
@@ -700,9 +706,7 @@ function init() {
     exposeDebugApi();
 
     initializeSystems();
-    restoreProgressState();
-    loadLevel(currentLevelIndex);
-    if (activeLevel.chapter) showIntro();
+    resumeMission();
     hideLoaderAfterStartup();
 
     animate();
@@ -1015,6 +1019,9 @@ function updateHandicapState() {
 function getLevelGuideMessage() {
     let message = activeLevel?.guide || (targets.length > 1
         ? '같은 색 블록을 각 출구에 맞추세요.' : '빨간 코어를 초록색 출구로 옮기세요.');
+    if (activeLevel.blocks.some(block => block.type === 7)) {
+        message += ' 주황색 칸에 들어가면 폭발합니다.';
+    }
     if (isHandicapActive) {
         message += ' [핸디캡: 회전 제한 활성화]';
     }
@@ -1030,11 +1037,14 @@ function getPrimaryTargetPos() {
     return { x: selectedTarget.x, y: selectedTarget.y, z: selectedTarget.z };
 }
 
-function loadLevel(index, level = resolveLevel(index)) {
+function loadLevel(index, level = resolveLevel(index), run = null) {
+    evidenceFound = false;
+    markedSignatures.clear();
+    pointerStates.clear();
     if (activeLevel !== level) boardBest = null;
     activeLevel = level;
     currentLevelIndex = index;
-    localStorage.setItem(PROGRESS_KEY, currentLevelIndex);
+    writeStored(PROGRESS_KEY, currentLevelIndex);
 
     targets = level.targets ? [...level.targets] : [{ ...level.target, type: 2 }];
     moveCount = 0;
@@ -1049,10 +1059,20 @@ function loadLevel(index, level = resolveLevel(index)) {
 
     createTargetZone(); // 타겟 렌더링 호출 위치 변경 및 보완
     createBlocksFromGrid();
+    if (run) {
+        if (!replayHistory(run.moves)) {
+            loadLevel(index, level);
+            return;
+        }
+        boardBest = Number.isSafeInteger(run.best) && run.best > 0 ? run.best : null;
+        evidenceFound = run.evidenceFound === true && level.id === 'firewall' && checkWinCondition();
+    }
     deselect();
 
     isXRayMode = false;
     ui.xrayBtn.classList.remove('active');
+    ui.xrayBtn.setAttribute('aria-pressed', 'false');
+    ui.cycleBtn.hidden = true;
     updateXRayVisuals();
 
     currentLevelName = level.name;
@@ -1062,15 +1082,22 @@ function loadLevel(index, level = resolveLevel(index)) {
     updateHandicapState();
 
     updateStats();
-    emitSpyOpsEvent('mission_start', getMissionPayload(index, {
-        move_limit: resolveMoveLimit(index, level)
-    }));
-    updateMessage(getLevelGuideMessage());
+    if (run && checkWinCondition()) {
+        handleVictory(true);
+        return;
+    }
+    if (!run || !moveCount) {
+        emitSpyOpsEvent('mission_start', getMissionPayload(index, {
+            move_limit: resolveMoveLimit(index, level)
+        }));
+    }
+    updateMessage(moveCount ? `${moveCount}수부터 이어서 진행합니다. 블록을 선택하세요.` : getLevelGuideMessage());
+    saveRun();
 }
 
 function resetLevel() {
     if (isAnimating) return;
-    if (!isGameClear) {
+    if (!isGameClear || needsComparison()) {
         emitSpyOpsEvent('abandon', getMissionPayload(currentLevelIndex, { reason: 'restart' }));
     }
     loadLevel(currentLevelIndex, activeLevel);
@@ -1078,7 +1105,7 @@ function resetLevel() {
 }
 
 function nextLevel() {
-    if (!isGameClear) return;
+    if (!isGameClear || needsComparison()) return;
     loadLevel(currentLevelIndex + 1);
     if (activeLevel.chapter) showIntro();
     else ui.helpBtn.focus();
@@ -1095,10 +1122,12 @@ function showIntro() {
     document.getElementById('ui-layer').inert = true;
     ui.introModal.inert = false;
     ui.introModal.classList.add('show');
-    ui.startBtn.focus();
+    document.getElementById('briefing-body').scrollTop = 0;
+    ui.startBtn.focus({ preventScroll: true });
 }
 
 function hideIntro() {
+    if (moveCount === 0) soundManager?.playSignal('briefing');
     ui.introModal.classList.remove('show');
     ui.introModal.inert = true;
     document.getElementById('ui-layer').inert = false;
@@ -1110,7 +1139,7 @@ function updateStats() {
     ui.levelText.textContent = `${currentLevelIndex + 1}`;
 
     const limit = resolveMoveLimit(currentLevelIndex, level);
-    const limitText = limit ? `/${limit}` : '';
+    const limitText = limit ? ` / 권장 ${limit}` : '';
     ui.moveText.textContent = `${moveCount}${limitText}`;
 
     if (limit && moveCount > limit) {
@@ -1170,8 +1199,22 @@ function createBlocksFromGrid() {
     }
 }
 
+function cycleMovableBlock() {
+    if (!isXRayMode || isAnimating || isGameClear) return;
+    const candidates = blocks.filter(({ userData: { gx, gy, gz, type } }) =>
+        !isImmovableType(type) && MOVE_DIRECTIONS.some(({ dx, dy, dz }) =>
+            isCellEmpty(gx + dx, gy + dy, gz + dz)));
+    if (candidates.length) {
+        const next = (candidates.indexOf(selectedBlock) + 1) % candidates.length;
+        selectBlock(candidates[next]);
+    }
+}
+
 function toggleXRay() {
     isXRayMode = !isXRayMode;
+    ui.cycleBtn.hidden = !isXRayMode;
+    ui.xrayBtn.setAttribute('aria-pressed', String(isXRayMode));
+    if (isXRayMode) soundManager?.playSignal('scan');
     if (isXRayMode) ui.xrayBtn.classList.add('active');
     else ui.xrayBtn.classList.remove('active');
 
@@ -1187,6 +1230,7 @@ function toggleSound() {
 
 function updateSoundButton() {
     if (!ui.soundBtn) return;
+    ui.soundBtn.setAttribute('aria-pressed', String(soundManager?.enabled === true));
     if (soundManager && soundManager.enabled) {
         ui.soundBtn.textContent = '🔊';
         ui.soundBtn.classList.add('active');
@@ -1310,7 +1354,10 @@ function onPointerDown(event) {
 
     raycaster.setFromCamera(pointer, camera);
     const intersects = raycaster.intersectObjects([...blocks, ...moveHintGroup.children], false);
-    const hit = intersects[0]?.object;
+    // In X-RAY a transparent outer block should not intercept a visible hint.
+    const visibleHit = isXRayMode && intersects.find(({ object }) =>
+        object === selectedBlock || object.parent === moveHintGroup);
+    const hit = (visibleHit || intersects[0])?.object;
     if (hit && hit.parent === moveHintGroup) {
         pointerStates.set(event.pointerId, {
             mode: 'hint', axis: hit.userData.axis, dir: hit.userData.dir,
@@ -1322,7 +1369,7 @@ function onPointerDown(event) {
     }
 
     if (intersects.length > 0) {
-        selectBlock(intersects[0].object);
+        selectBlock(hit);
         setSwipePreview(null);
         pointerStates.set(event.pointerId, {
             mode: 'block',
@@ -1411,9 +1458,7 @@ function selectBlock(mesh) {
 
     const { type } = mesh.userData;
     const blockName = getBlockName(type);
-    updateMessage(isImmovableType(type)
-        ? `${blockName}은 고정돼 있어요. 다른 블록을 고르세요.`
-        : `${blockName} 선택됨 · 빛나는 빈칸을 눌러 이동하세요.`);
+    if (isImmovableType(type)) updateMessage(`${blockName}은 고정돼 있어요. 다른 블록을 고르세요.`);
 
     // 효과음 재생
     if (soundManager) soundManager.playSelect();
@@ -1421,6 +1466,19 @@ function selectBlock(mesh) {
     updateMoveButtons();
     updateMoveHints();
     updateXRayVisuals();
+    describeMoves();
+}
+
+function describeMoves() {
+    if (!moveHintGroup || !selectedBlock || isImmovableType(selectedBlock.userData.type)) return;
+    const hints = moveHintGroup.children;
+    if (hints.length === 0) {
+        updateMessage('길이 막혔어요. 다른 블록을 먼저 옮기세요.');
+    } else if (hints.some(hint => hint.userData.danger)) {
+        updateMessage('주황색 칸은 폭발 노드 옆입니다. 이동하면 이 판을 다시 시작합니다.');
+    } else {
+        updateMessage(`${getBlockName(selectedBlock.userData.type)} 선택됨 · 빛나는 빈칸을 눌러 이동하세요.`);
+    }
 }
 
 function deselect() {
@@ -1482,7 +1540,8 @@ function updateMoveHints() {
         hint.position.copy(getWorldPos(nx, ny, nz));
         hint.userData = {
             axis: direction.axis,
-            dir: direction.dir
+            dir: direction.dir,
+            danger: isDangerous(nx, ny, nz)
         };
         moveHintGroup.add(hint);
     });
@@ -1492,7 +1551,8 @@ function updateMoveHints() {
 
 function setHintVisual(mesh, isActive) {
     mesh.material.opacity = isActive ? 0.75 : 0.35;
-    mesh.material.color.setHex(isActive ? COLOR_HINT_ACTIVE : COLOR_HINT);
+    const normalColor = isActive ? COLOR_HINT_ACTIVE : COLOR_HINT;
+    mesh.material.color.setHex(mesh.userData.danger ? COLOR_EXPLOSIVE : normalColor);
     mesh.scale.setScalar(isActive ? 1.15 : 1);
     mesh.material.needsUpdate = true;
 }
@@ -1562,44 +1622,39 @@ function applyMove(block, from, to, recordHistory) {
         updateMoveButtons();
         updateMoveHints();
         updateMoveCount(recordHistory ? 1 : -1);
+        if (selectedBlock) describeMoves();
+        else updateMessage(moveCount ? `한 수 되돌렸습니다. 현재 ${moveCount}수입니다. 블록을 선택하세요.` : getLevelGuideMessage());
         updateUndoState();
 
-        // 1. 폭발 블록 인접 체크 (이동 종료 후)
-        const exploded = checkExplosion(to.x, to.y, to.z);
-        if (exploded || isGameClear) return; // 폭발했거나 이미 승리했으면 중단
-
-        // 2. 승리 조건 체크 (모든 타겟 충족 여부)
-        if (checkWinCondition()) {
-            handleVictory();
+        // Undo restores a previously valid state, including initial positions near nodes.
+        if (recordHistory && isDangerous(to.x, to.y, to.z)) {
+            handleExplosion();
+            return;
         }
+        if (checkWinCondition()) handleVictory();
+        saveRun();
     });
 }
 
-function checkExplosion(x, y, z) {
-    for (const direction of MOVE_DIRECTIONS) {
-        const nx = x + direction.dx;
-        const ny = y + direction.dy;
-        const nz = z + direction.dz;
-        if (isInBounds(nx, ny, nz) && gridData[nx][ny][nz] === 7) {
-            handleExplosion();
-            return true;
-        }
-    }
-    return false;
+function isDangerous(x, y, z) {
+    return MOVE_DIRECTIONS.some(({ dx, dy, dz }) =>
+        gridData[x + dx]?.[y + dy]?.[z + dz] === 7);
 }
 
 function handleExplosion() {
-    if (soundManager) soundManager.playError();
+    soundManager?.playSignal('danger');
     updateMessage('💥 경고: 폭발 블록에 접촉했습니다! 시스템 복구 중...');
     emitSpyOpsEvent('mission_fail', getMissionPayload(currentLevelIndex, {
         reason: 'explosion'
     }));
 
-    // 시각 효과 (간단한 화면 흔들림 효과 등 가능하지만 여기서는 리셋으로 우선 구현)
     isAnimating = true;
+    updateUndoState();
+    clearMoveHints();
+    saveRun([]);
     setTimeout(() => {
         isAnimating = false;
-        resetLevel();
+        loadLevel(currentLevelIndex, activeLevel);
     }, 1200);
 }
 
@@ -1660,25 +1715,49 @@ function updateMessage(text) {
     ui.message.textContent = text;
 }
 
-function handleVictory() {
-    isGameClear = true;
-    const story = Boolean(activeLevel.chapter);
-    const finale = story && currentLevelIndex === LEVELS.length - 1;
-    const bestKey = `core_hacker_best_${activeLevel.id}`;
-    const previous = story ? Number(localStorage.getItem(bestKey)) : boardBest;
-    boardBest = previous > 0 ? Math.min(previous, moveCount) : moveCount;
-    if (story) localStorage.setItem(bestKey, String(boardBest));
-    document.getElementById('result-title').textContent = finale ? '작전 이중 서명 · 임무 완료'
-        : story ? `임무 ${currentLevelIndex + 1} · 정보 확보` : '코어 회수 완료';
-    document.getElementById('result-story').textContent = activeLevel.discovery || '이 구역의 목표 코어를 회수했습니다.';
-    document.getElementById('result-record').textContent = `이번 ${moveCount}수 · 이 판의 최고 ${boardBest}수`;
-    document.getElementById('story-restart-btn').hidden = !finale;
-    ui.modalButton.textContent = finale ? '자유 임무 시작' : story ? '다음 브리핑' : '다음 구역 열기';
-    document.getElementById('ui-layer').inert = true;
-    ui.modal.inert = false;
-    ui.modal.classList.add('show');
+function needsComparison() {
+    return activeLevel.id === 'firewall' && !evidenceFound;
+}
+
+function showDebrief() {
+    const pending = needsComparison();
+    document.getElementById('result-story').textContent = pending
+        ? '두 명령은 서로 다른 문을 가리킨다. 두 문서에서 똑같이 남은 흔적을 하나씩 짚어라.'
+        : activeLevel.discovery || '이 구역의 목표 코어를 회수했습니다.';
+    document.getElementById('comparison').hidden = !pending;
+    ui.modalButton.disabled = pending;
+    if (pending) {
+        document.getElementById('analysis-feedback').textContent = '대조할 흔적을 선택하세요.';
+        for (const side of ['east', 'west']) {
+            document.getElementById(side + '-sign').setAttribute('aria-pressed', 'false');
+        }
+    }
+}
+
+function inspectEvidence(field) {
+    if (!isGameClear || !needsComparison()) return;
+    const feedback = document.getElementById('analysis-feedback');
+    if (field === 'route') {
+        feedback.textContent = '장소는 서로 다릅니다. 손으로 쓴 부분의 끝을 살펴보세요.';
+        return;
+    }
+    if (field !== 'east' && field !== 'west') return;
+    markedSignatures.add(field);
+    document.getElementById(field + '-sign').setAttribute('aria-pressed', 'true');
+    if (markedSignatures.size < 2) {
+        feedback.textContent = '반대편 문서에도 같은 위치에 잉크가 튀었나요?';
+        soundManager?.playSelect();
+        return;
+    }
+    evidenceFound = true;
+    recordCompletion();
+    showDebrief();
+    saveRun();
+    soundManager?.playSignal('match');
     ui.modalButton.focus();
-    updateUndoState();
+}
+
+function recordCompletion() {
     emitSpyOpsEvent('mission_complete', getMissionPayload(currentLevelIndex, {
         move_count: moveCount,
         level_index: currentLevelIndex
@@ -1690,9 +1769,33 @@ function handleVictory() {
     if (performanceTracker && limit) {
         performanceTracker.recordLevel(moveCount, limit);
     }
+}
+
+function handleVictory(restored = false) {
+    isGameClear = true;
+    const story = Boolean(activeLevel.chapter);
+    const finale = story && currentLevelIndex === LEVELS.length - 1;
+    const bestKey = `core_hacker_best_${activeLevel.id}`;
+    const previous = story ? Number(readStored(bestKey)) : boardBest;
+    boardBest = previous > 0 ? Math.min(previous, moveCount) : moveCount;
+    if (story) writeStored(bestKey, String(boardBest));
+    document.getElementById('result-title').textContent = finale ? '작전 이중 서명 · 임무 완료'
+        : story ? `임무 ${currentLevelIndex + 1} · 정보 확보` : '코어 회수 완료';
+    showDebrief();
+    document.getElementById('result-record').textContent = `이번 ${moveCount}수 · 이 판의 최고 ${boardBest}수`;
+    document.getElementById('story-restart-btn').hidden = !finale;
+    ui.modalButton.textContent = finale ? '자유 임무 시작' : story ? '다음 브리핑' : '다음 구역 열기';
+    document.getElementById('ui-layer').inert = true;
+    ui.modal.inert = false;
+    ui.modal.classList.add('show');
+    if (needsComparison()) document.getElementById('east-sign').focus();
+    else ui.modalButton.focus();
+    updateUndoState();
+    if (restored) return;
+    if (!needsComparison()) recordCompletion();
 
     // 승리 효과음 재생
-    if (soundManager) soundManager.playVictory();
+    soundManager?.playSignal(needsComparison() ? 'scan' : finale ? 'extraction' : 'clear');
 
     const animateWin = () => {
         if (!isGameClear) return;
